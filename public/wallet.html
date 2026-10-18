@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wallet — MyCourses</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div id="nav"></div>
+
+  <main class="container" style="padding-top:28px">
+    <div class="grid" style="grid-template-columns: 1fr 1.3fr; align-items:start">
+      <section>
+        <div class="panel">
+          <div class="muted">Wallet balance</div>
+          <div class="price" style="font-size:34px" id="balance">—</div>
+          <p class="muted" style="margin-bottom:0">Use your balance to add lectures to your account.</p>
+        </div>
+
+        <div class="panel">
+          <h3 style="margin-top:0">Top up balance</h3>
+          <div id="alert" class="alert"></div>
+          <form id="topupForm">
+            <label>Amount (EGP)</label>
+            <input type="number" name="amount" min="1" step="1" required placeholder="e.g. 200" />
+
+            <label>Payment method</label>
+            <select name="method" id="methodSelect"></select>
+
+            <div id="methodInfo" class="alert info show" style="margin-top:12px"></div>
+
+            <label>Transfer reference / transaction ID</label>
+            <input type="text" name="reference" required placeholder="Paste the reference or sender number" />
+
+            <label>Note (optional)</label>
+            <input type="text" name="note" placeholder="Anything the admin should know" />
+
+            <button class="btn primary mt" style="width:100%" type="submit">Submit top-up request</button>
+          </form>
+          <p class="player-note">Your balance is credited after the admin verifies your transfer.</p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="row mb">
+          <h3 style="margin:0">Transactions</h3>
+          <button class="btn sm" id="refreshBtn">Refresh</button>
+        </div>
+        <div style="overflow:auto">
+          <table>
+            <thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Status</th><th>Method</th><th>Ref</th></tr></thead>
+            <tbody id="txBody"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    const alertEl = document.getElementById('alert');
+    let methods = [];
+
+    function statusBadge(s) {
+      const cls = s === 'approved' ? 'ok' : s === 'pending' ? 'warn' : 'err';
+      return `<span class="badge ${cls}">${esc(s)}</span>`;
+    }
+
+    function renderMethodInfo() {
+      const id = document.getElementById('methodSelect').value;
+      const m = methods.find(x => x.id === id);
+      const info = document.getElementById('methodInfo');
+      if (!m) { info.textContent = ''; return; }
+      info.innerHTML = `<b>${esc(m.label)}</b><br>
+        Send the amount to: <b style="font-size:16px">${esc(m.number)}</b>${m.holder ? ' (' + esc(m.holder) + ')' : ''}
+        <br><span class="muted">${esc(m.instructions || '')}</span>`;
+    }
+
+    function renderTx(txs) {
+      const body = document.getElementById('txBody');
+      if (!txs.length) { body.innerHTML = '<tr><td colspan="6" class="muted">No transactions yet.</td></tr>'; return; }
+      body.innerHTML = txs.map(t => `
+        <tr>
+          <td class="muted">${esc((t.createdAt || '').replace('T', ' ').slice(0, 16))}</td>
+          <td>${esc(t.type)}</td>
+          <td style="color:${t.amount < 0 ? '#ffb4b4' : '#b7f7c9'};font-weight:700">${t.amount < 0 ? '-' : '+'}${money(Math.abs(t.amount))}</td>
+          <td>${statusBadge(t.status)}</td>
+          <td class="muted">${esc(t.method || '')}</td>
+          <td class="muted" style="max-width:160px;overflow:hidden;text-overflow:ellipsis">${esc(t.reference || '')}</td>
+        </tr>`).join('');
+    }
+
+    async function load() {
+      const me = await renderNav('Wallet');
+      if (!me) { location.href = '/login.html?next=/wallet.html'; return; }
+      const data = await api('/wallet');
+      document.getElementById('balance').textContent = money(data.user.balance);
+      methods = data.paymentMethods;
+      document.getElementById('methodSelect').innerHTML =
+        methods.map(m => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('');
+      renderMethodInfo();
+      renderTx(data.transactions);
+    }
+
+    document.getElementById('methodSelect').addEventListener('change', renderMethodInfo);
+    document.getElementById('refreshBtn').addEventListener('click', load);
+
+    document.getElementById('topupForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const btn = f.querySelector('button[type=submit]');
+      btn.disabled = true;
+      try {
+        await api('/wallet/topup', { method: 'POST', body: {
+          amount: Number(f.amount.value),
+          method: f.method.value,
+          reference: f.reference.value,
+          note: f.note.value
+        }});
+        setAlert(alertEl, 'ok', 'Request submitted! Balance will update after verification.');
+        f.reset();
+        renderMethodInfo();
+        load();
+      } catch (err) {
+        setAlert(alertEl, 'err', err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    load();
+  </script>
+</body>
+</html>

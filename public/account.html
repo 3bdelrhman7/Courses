@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>My Lectures — MyCourses</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div id="nav"></div>
+  <main class="container" style="padding-top:28px">
+    <div class="section-title"><h2>My lectures</h2></div>
+    <div id="list" class="grid"></div>
+    <div id="empty" class="panel center muted hidden">You have not added any lectures yet. <a href="/">Browse courses →</a></div>
+  </main>
+  <script src="/js/api.js"></script>
+  <script>
+    (async () => {
+      const me = await renderNav('My Lectures');
+      if (!me) { location.href = '/login.html?next=/account.html'; return; }
+      const lectures = await api('/my/lectures');
+      const list = document.getElementById('list');
+      if (!lectures.length) { document.getElementById('empty').classList.remove('hidden'); return; }
+      list.innerHTML = lectures.map(l => `
+        <div class="card">
+          <div class="cover"></div>
+          <div class="body">
+            <div class="muted">${esc(l.courseTitle || '')}</div>
+            <h3>${esc(l.title)}</h3>
+            <div class="spacer"></div>
+            <a class="btn primary" href="/watch.html?lecture=${l.id}">▶ Watch</a>
+          </div>
+        </div>`).join('');
+    })();
+  </script>
+</body>
+</html>

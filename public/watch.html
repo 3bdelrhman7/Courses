@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Watch — MyCourses</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div id="nav"></div>
+
+  <main class="container" style="padding-top:28px">
+    <div class="section-title">
+      <h2 id="title">Loading…</h2>
+    </div>
+    <div id="alert" class="alert"></div>
+
+    <div id="gate" class="panel center hidden"></div>
+
+    <div id="playerBox" class="hidden">
+      <div class="player-wrap">
+        <video id="player" controls playsinline preload="metadata"></video>
+        <div class="watermark" id="watermark"></div>
+      </div>
+      <p class="player-note">🔒 This lecture is private to your account. Recording or sharing is not permitted.</p>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const lectureId = params.get('lecture');
+    const alertEl = document.getElementById('alert');
+    const gate = document.getElementById('gate');
+    const playerBox = document.getElementById('playerBox');
+    const video = document.getElementById('player');
+    hardenPlayer(video);
+
+    let refreshing = false;
+
+    function showGate(msg) {
+      gate.classList.remove('hidden');
+      gate.innerHTML = msg;
+    }
+
+    async function loadToken() {
+      const access = await api('/lectures/' + lectureId + '/access');
+      document.getElementById('title').textContent = access.lecture.title;
+      const resumeAt = video.currentTime || 0;
+      video.src = '/api/stream/' + lectureId + '?token=' + encodeURIComponent(access.streamToken);
+      if (resumeAt > 0) {
+        video.addEventListener('loadedmetadata', function once() {
+          video.currentTime = resumeAt;
+          video.removeEventListener('loadedmetadata', once);
+        });
+      }
+      video.play().catch(() => {});
+    }
+
+    // If the stream token expires mid-view, silently fetch a fresh one.
+    video.addEventListener('error', async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try { await loadToken(); } catch (e) { setAlert(alertEl, 'err', e.message); }
+      refreshing = false;
+    });
+
+    (async () => {
+      const me = await renderNav();
+      if (!me) { location.href = '/login.html?next=' + encodeURIComponent(location.pathname + location.search); return; }
+      document.getElementById('watermark').textContent = me.email;
+      if (!lectureId) { setAlert(alertEl, 'err', 'No lecture selected.'); return; }
+
+      try {
+        await loadToken();
+        playerBox.classList.remove('hidden');
+      } catch (e) {
+        if (e.status === 403) {
+          showGate('You have not purchased this lecture yet.<br><a class="btn primary mt" href="/course.html">Browse courses</a>');
+          document.getElementById('title').textContent = 'Locked';
+        } else if (e.status === 409) {
+          showGate('No video has been uploaded for this lecture yet.');
+        } else {
+          setAlert(alertEl, 'err', e.message);
+        }
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sign up — MyCourses</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div id="nav"></div>
+  <main class="container" style="padding-top:40px">
+    <div class="panel form-wide" style="margin:0 auto">
+      <h1 style="margin-top:0">Create your account</h1>
+      <div id="alert" class="alert"></div>
+      <form id="registerForm">
+        <label>Full name</label>
+        <input type="text" name="name" required autocomplete="name" />
+        <label>Email</label>
+        <input type="email" name="email" required autocomplete="email" />
+        <label>Phone (optional)</label>
+        <input type="tel" name="phone" autocomplete="tel" />
+        <label>Password (min 6 characters)</label>
+        <input type="password" name="password" required minlength="6" autocomplete="new-password" />
+        <button class="btn primary mt" style="width:100%" type="submit">Sign up</button>
+      </form>
+      <p class="muted mt center">Already have an account? <a href="/login.html">Log in</a></p>
+    </div>
+  </main>
+  <script src="/js/api.js"></script>
+  <script>
+    const alertEl = document.getElementById('alert');
+    renderNav();
+    document.getElementById('registerForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        await api('/auth/register', { method: 'POST', body: {
+          name: f.name.value, email: f.email.value, phone: f.phone.value, password: f.password.value
+        }});
+        setAlert(alertEl, 'ok', 'Account created! Redirecting…');
+        _meCache = undefined;
+        setTimeout(() => location.href = '/', 600);
+      } catch (err) {
+        setAlert(alertEl, 'err', err.message);
+      }
+    });
+  </script>
+</body>
+</html>

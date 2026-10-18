@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Login — MyCourses</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div id="nav"></div>
+  <main class="container" style="padding-top:40px">
+    <div class="panel form-wide" style="margin:0 auto">
+      <h1 style="margin-top:0">Welcome back</h1>
+      <div id="alert" class="alert"></div>
+      <form id="loginForm">
+        <label>Email</label>
+        <input type="email" name="email" required autocomplete="email" />
+        <label>Password</label>
+        <input type="password" name="password" required autocomplete="current-password" />
+        <button class="btn primary mt" style="width:100%" type="submit">Log in</button>
+      </form>
+      <p class="muted mt center">No account? <a href="/register.html">Create one</a></p>
+    </div>
+  </main>
+  <script src="/js/api.js"></script>
+  <script>
+    const alertEl = document.getElementById('alert');
+    const next = new URLSearchParams(location.search).get('next');
+    renderNav();
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        const r = await api('/auth/login', { method: 'POST', body: {
+          email: f.email.value, password: f.password.value
+        }});
+        setAlert(alertEl, 'ok', 'Logged in! Redirecting…');
+        _meCache = undefined;
+        location.href = r.user.role === 'admin' ? '/admin.html' : (next || '/');
+      } catch (err) {
+        setAlert(alertEl, 'err', err.message);
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Course — MyCourses</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div id="nav"></div>
+
+  <main class="container" style="padding-top:28px">
+    <div id="alert" class="alert"></div>
+    <div id="courseHead" class="panel"></div>
+
+    <div class="section-title"><h2>Lectures</h2></div>
+    <div id="lectureList"></div>
+  </main>
+
+  <div class="footer">© <span id="year"></span> MyCourses</div>
+
+  <script src="/js/api.js"></script>
+  <script>
+    document.getElementById('year').textContent = new Date().getFullYear();
+    const params = new URLSearchParams(location.search);
+    const courseId = params.get('id');
+    const alertEl = document.getElementById('alert');
+
+    async function load() {
+      const me = await renderNav('Courses');
+      if (!courseId) { setAlert(alertEl, 'err', 'No course selected.'); return; }
+      try {
+        const { course, lectures } = await api('/courses/' + encodeURIComponent(courseId));
+        document.title = course.title + ' — MyCourses';
+        document.getElementById('courseHead').innerHTML = `
+          <h1 style="margin:0 0 8px">${esc(course.title)}</h1>
+          <p class="muted" style="margin-top:0">${esc(course.description || '')}</p>
+          <div class="muted">${lectures.length} lecture${lectures.length === 1 ? '' : 's'}</div>`;
+
+        const list = document.getElementById('lectureList');
+        if (!lectures.length) { list.innerHTML = '<div class="panel center muted">No lectures published yet.</div>'; return; }
+
+        list.innerHTML = lectures.map((l, i) => {
+          const action = !me
+            ? `<a class="btn sm primary" href="/login.html?next=${encodeURIComponent(location.pathname + location.search)}">Login to buy</a>`
+            : l.enrolled
+              ? `<a class="btn sm primary" href="/watch.html?lecture=${l.id}">▶ Watch</a>`
+              : `<button class="btn sm" data-buy="${l.id}" data-price="${l.price}">Add for ${money(l.price)}</button>`;
+          return `
+            <div class="lecture-item">
+              <div class="num">${i + 1}</div>
+              <div class="info">
+                <b>${esc(l.title)}</b>
+                <small>${esc(l.description || '')}${l.durationSeconds ? ' • ' + Math.round(l.durationSeconds / 60) + ' min' : ''}</small>
+              </div>
+              <div class="price" style="min-width:90px;text-align:right">${money(l.price)}</div>
+              <div>${action}</div>
+            </div>`;
+        }).join('');
+
+        list.querySelectorAll('[data-buy]').forEach(btn => {
+          btn.addEventListener('click', () => buy(btn.dataset.buy, btn));
+        });
+      } catch (e) {
+        setAlert(alertEl, 'err', e.message);
+      }
+    }
+
+    async function buy(lectureId, btn) {
+      if (!confirm('Add this lecture to your account using your wallet balance?')) return;
+      btn.disabled = true;
+      const original = btn.textContent;
+      btn.textContent = 'Processing…';
+      try {
+        const r = await api('/lectures/' + lectureId + '/purchase', { method: 'POST' });
+        setAlert(alertEl, 'ok', r.alreadyOwned
+          ? 'You already own this lecture.'
+          : 'Lecture added! New balance: ' + money(r.balance));
+        location.reload();
+      } catch (e) {
+        if (e.data && e.data.code === 'INSUFFICIENT_BALANCE') {
+          setAlert(alertEl, 'err', e.message + ' ');
+          const a = document.createElement('a');
+          a.href = '/wallet.html'; a.textContent = 'Top up now →';
+          alertEl.appendChild(a);
+        } else {
+          setAlert(alertEl, 'err', e.message);
+        }
+        btn.disabled = false;
+        btn.textContent = original;
+      }
+    }
+
+    load();
+  </script>
+</body>
+</html>

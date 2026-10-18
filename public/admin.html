@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Admin — MyCourses</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div id="nav"></div>
+
+  <main class="container" style="padding-top:28px">
+    <div id="alert" class="alert"></div>
+    <div class="tabs" id="tabs">
+      <div class="tab active" data-tab="overview">Overview</div>
+      <div class="tab" data-tab="topups">Top-ups</div>
+      <div class="tab" data-tab="courses">Courses</div>
+      <div class="tab" data-tab="lectures">Lectures</div>
+      <div class="tab" data-tab="users">Users</div>
+      <div class="tab" data-tab="settings">Settings</div>
+    </div>
+
+    <section id="tab-overview"></section>
+    <section id="tab-topups" class="hidden"></section>
+    <section id="tab-courses" class="hidden"></section>
+    <section id="tab-lectures" class="hidden"></section>
+    <section id="tab-users" class="hidden"></section>
+    <section id="tab-settings" class="hidden"></section>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    const alertEl = document.getElementById('alert');
+    const $ = (id) => document.getElementById(id);
+    const note = (t, m) => setAlert(alertEl, t, m);
+    let coursesCache = [];
+
+    // ---------- Tabs ----------
+    document.querySelectorAll('.tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        ['overview', 'topups', 'courses', 'lectures', 'users', 'settings'].forEach(name => {
+          $('tab-' + name).classList.toggle('hidden', name !== tab.dataset.tab);
+        });
+        ({ overview: loadOverview, topups: loadTopups, courses: loadCourses,
+           lectures: loadLecturesTab, users: loadUsers, settings: loadSettings }[tab.dataset.tab])();
+      });
+    });
+
+    // ---------- Overview ----------
+    async function loadOverview() {
+      const o = await api('/admin/overview');
+      $('tab-overview').innerHTML = `
+        <div class="grid">
+          ${statCard('Users', o.users)}${statCard('Courses', o.courses)}${statCard('Lectures', o.lectures)}
+          ${statCard('Enrollments', o.enrollments)}${statCard('Pending top-ups', o.pendingTopups)}
+          ${statCard('Lecture revenue', money(o.revenue))}${statCard('Credited top-ups', money(o.credited))}
+        </div>`;
+    }
+    const statCard = (label, value) => `
+      <div class="panel"><div class="muted">${label}</div>
+      <div class="price" style="font-size:28px">${value}</div></div>`;
+
+    // ---------- Top-ups ----------
+    async function loadTopups(filter = 'pending') {
+      const rows = await api('/admin/topups' + (filter ? '?status=' + filter : ''));
+      $('tab-topups').innerHTML = `
+        <div class="panel">
+          <div class="flex mb">
+            <button class="btn sm ${filter === 'pending' ? 'primary' : ''}" data-f="pending">Pending</button>
+            <button class="btn sm ${filter === 'approved' ? 'primary' : ''}" data-f="approved">Approved</button>
+            <button class="btn sm ${filter === 'rejected' ? 'primary' : ''}" data-f="rejected">Rejected</button>
+            <button class="btn sm ${filter === '' ? 'primary' : ''}" data-f="">All</button>
+          </div>
+          <div style="overflow:auto">
+            <table><thead><tr><th>#</th><th>User</th><th>Amount</th><th>Method</th><th>Reference</th><th>Status</th><th>Date</th><th></th></tr></thead>
+            <tbody>${rows.length ? rows.map(topupRow).join('') : '<tr><td colspan="8" class="muted">None.</td></tr>'}</tbody></table>
+          </div>
+        </div>`;
+      $('tab-topups').querySelectorAll('[data-f]').forEach(b =>
+        b.addEventListener('click', () => loadTopups(b.dataset.f)));
+      $('tab-topups').querySelectorAll('[data-approve]').forEach(b =>
+        b.addEventListener('click', () => reviewTopup(b.dataset.approve, 'approve')));
+      $('tab-topups').querySelectorAll('[data-reject]').forEach(b =>
+        b.addEventListener('click', () => reviewTopup(b.dataset.reject, 'reject')));
+    }
+    function topupRow(t) {
+      const badge = t.status === 'approved' ? 'ok' : t.status === 'pending' ? 'warn' : 'err';
+      const actions = t.status === 'pending'
+        ? `<button class="btn sm ok" data-approve="${t.id}">Approve</button>
+           <button class="btn sm danger" data-reject="${t.id}">Reject</button>` : '';
+      return `<tr>
+        <td>${t.id}</td>
+        <td>${esc(t.userName)}<br><span class="muted">${esc(t.userEmail)}</span></td>
+        <td><b>${money(t.amount)}</b></td>
+        <td class="muted">${esc(t.method)}</td>
+        <td class="muted">${esc(t.reference || '')}</td>
+        <td><span class="badge ${badge}">${esc(t.status)}</span></td>
+        <td class="muted">${esc((t.createdAt || '').replace('T', ' ').slice(0, 16))}</td>
+        <td>${actions}</td></tr>`;
+    }
+    async function reviewTopup(id, action) {
+      if (!confirm(action === 'approve' ? 'Approve and credit balance?' : 'Reject this request?')) return;
+      try {
+        await api('/admin/topups/' + id + '/' + action, { method: 'POST' });
+        note('ok', 'Top-up ' + action + 'd.');
+        loadTopups();
+      } catch (e) { note('err', e.message); }
+    }
+
+    // ---------- Courses ----------
+    async function loadCourses() {
+      coursesCache = await api('/admin/courses');
+      $('tab-courses').innerHTML = `
+        <div class="panel mb">
+          <h3 style="margin-top:0">Add course</h3>
+          <form id="courseForm" class="grid" style="grid-template-columns:1fr 1fr">
+            <div><label>Title</label><input name="title" required></div>
+            <div><label>Cover image URL</label><input name="coverImage" placeholder="https://..."></div>
+            <div><label>Price (EGP, optional)</label><input name="price" type="number" step="1"></div>
+            <div><label>Position</label><input name="position" type="number" value="0"></div>
+            <div style="grid-column:1/-1"><label>Description</label><textarea name="description"></textarea></div>
+            <div><label><input type="checkbox" name="published" checked style="width:auto"> Published</label></div>
+            <div><button class="btn primary" type="submit">Create course</button></div>
+          </form>
+        </div>
+        <div class="panel">
+          <h3 style="margin-top:0">Courses (${coursesCache.length})</h3>
+          <div style="overflow:auto"><table><thead><tr><th>#</th><th>Title</th><th>Price</th><th>Status</th><th></th></tr></thead>
+          <tbody>${coursesCache.map(courseRow).join('') || '<tr><td colspan="5" class="muted">None.</td></tr>'}</tbody></table></div>
+        </div>`;
+      $('courseForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        try {
+          await api('/admin/courses', { method: 'POST', body: {
+            title: f.title.value, coverImage: f.coverImage.value,
+            price: f.price.value, position: f.position.value,
+            description: f.description.value, published: f.published.checked ? 1 : 0
+          }});
+          note('ok', 'Course created.'); loadCourses();
+        } catch (err) { note('err', err.message); }
+      });
+      $('tab-courses').querySelectorAll('[data-del-course]').forEach(b =>
+        b.addEventListener('click', async () => {
+          if (!confirm('Delete course and all its lectures?')) return;
+          await api('/admin/courses/' + b.dataset.delCourse, { method: 'DELETE' });
+          note('ok', 'Course deleted.'); loadCourses();
+        }));
+      $('tab-courses').querySelectorAll('[data-toggle-course]').forEach(b =>
+        b.addEventListener('click', async () => {
+          await api('/admin/courses/' + b.dataset.toggleCourse, { method: 'PUT', body: { published: b.dataset.pub === '1' ? 0 : 1 } });
+          loadCourses();
+        }));
+    }
+    function courseRow(c) {
+      return `<tr>
+        <td>${c.id}</td><td>${esc(c.title)}</td>
+        <td>${c.price != null ? money(c.price) : '<span class="muted">per lecture</span>'}</td>
+        <td><span class="badge ${c.published ? 'ok' : 'warn'}">${c.published ? 'published' : 'hidden'}</span></td>
+        <td class="flex">
+          <button class="btn sm" data-toggle-course="${c.id}" data-pub="${c.published ? 1 : 0}">${c.published ? 'Hide' : 'Publish'}</button>
+          <button class="btn sm danger" data-del-course="${c.id}">Delete</button>
+        </td></tr>`;
+    }
+
+    // ---------- Lectures ----------
+    async function loadLecturesTab() {
+      if (!coursesCache.length) coursesCache = await api('/admin/courses');
+      const opts = coursesCache.map(c => `<option value="${c.id}">${esc(c.title)}</option>`).join('');
+      $('tab-lectures').innerHTML = `
+        <div class="panel mb">
+          <h3 style="margin-top:0">Add lecture (upload video)</h3>
+          <form id="lectureForm">
+            <label>Course</label>
+            <select name="courseId" id="lecCourse" required>${opts}</select>
+            <div class="grid" style="grid-template-columns:1fr 1fr">
+              <div><label>Title</label><input name="title" required></div>
+              <div><label>Price (EGP)</label><input name="price" type="number" step="1" value="0"></div>
+              <div><label>Position</label><input name="position" type="number" value="0"></div>
+              <div><label>Duration (seconds, optional)</label><input name="durationSeconds" type="number"></div>
+            </div>
+            <label>Description</label><textarea name="description"></textarea>
+            <label>Video file (mp4, webm, mov, mkv). Large files upload directly to the server.</label>
+            <input type="file" name="video" accept="video/*">
+            <div class="progress mt hidden" id="upProgress"><div class="muted" id="upText">Uploading…</div></div>
+            <button class="btn primary mt" type="submit" id="lecSubmit">Add lecture</button>
+          </form>
+        </div>
+        <div class="panel">
+          <h3 style="margin-top:0">Lectures</h3>
+          <div id="lectureList" class="muted">Choose a course above, or pick one to view its lectures.</div>
+        </div>`;
+      $('lecCourse').addEventListener('change', () => listLectures($('lecCourse').value));
+      $('lectureForm').addEventListener('submit', submitLecture);
+      listLectures($('lecCourse').value);
+    }
+
+    async function listLectures(courseId) {
+      const el = $('lectureList');
+      if (!courseId) { el.textContent = 'No course selected.'; return; }
+      const rows = await api('/admin/courses/' + courseId + '/lectures');
+      if (!rows.length) { el.innerHTML = '<span class="muted">No lectures in this course yet.</span>'; return; }
+      el.innerHTML = `<table><thead><tr><th>#</th><th>Title</th><th>Price</th><th>Video</th><th>Status</th><th></th></tr></thead>
+        <tbody>${rows.map(l => `<tr>
+          <td>${l.id}</td><td>${esc(l.title)}</td><td>${money(l.price)}</td>
+          <td>${l.hasVideo ? '<span class="badge ok">uploaded</span>' : '<span class="badge err">missing</span>'}</td>
+          <td><span class="badge ${l.published ? 'ok' : 'warn'}">${l.published ? 'published' : 'hidden'}</span></td>
+          <td class="flex">
+            <button class="btn sm" data-toggle-lec="${l.id}" data-pub="${l.published ? 1 : 0}">${l.published ? 'Hide' : 'Publish'}</button>
+            <button class="btn sm danger" data-del-lec="${l.id}">Delete</button>
+          </td></tr>`).join('')}</tbody></table>`;
+      el.querySelectorAll('[data-del-lec]').forEach(b => b.addEventListener('click', async () => {
+        if (!confirm('Delete this lecture and its video?')) return;
+        await api('/admin/lectures/' + b.dataset.delLec, { method: 'DELETE' });
+        note('ok', 'Lecture deleted.'); listLectures(courseId);
+      }));
+      el.querySelectorAll('[data-toggle-lec]').forEach(b => b.addEventListener('click', async () => {
+        await api('/admin/lectures/' + b.dataset.toggleLec, { method: 'PUT', body: { published: b.dataset.pub === '1' ? 0 : 1 } });
+        listLectures(courseId);
+      }));
+    }
+
+    function submitLecture(e) {
+      e.preventDefault();
+      const f = e.target;
+      const form = new FormData(f);
+      const courseId = f.courseId.value;
+      form.delete('courseId');
+      if (!form.get('published')) form.set('published', '1');
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/admin/courses/' + courseId + '/lectures');
+      xhr.withCredentials = true;
+      const prog = $('upProgress'), txt = $('upText'), btn = $('lecSubmit');
+      prog.classList.remove('hidden'); btn.disabled = true;
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable) txt.textContent = 'Uploading… ' + Math.round(ev.loaded / ev.total * 100) + '%';
+      };
+      xhr.onload = () => {
+        prog.classList.add('hidden'); btn.disabled = false;
+        let data = {}; try { data = JSON.parse(xhr.responseText); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300) {
+          note('ok', 'Lecture added.'); f.reset(); listLectures(courseId);
+        } else { note('err', data.error || 'Upload failed.'); }
+      };
+      xhr.onerror = () => { prog.classList.add('hidden'); btn.disabled = false; note('err', 'Network error during upload.'); };
+      xhr.send(form);
+    }
+
+    // ---------- Users ----------
+    async function loadUsers() {
+      const users = await api('/admin/users');
+      $('tab-users').innerHTML = `<div class="panel">
+        <h3 style="margin-top:0">Users (${users.length})</h3>
+        <div style="overflow:auto"><table><thead><tr><th>#</th><th>Name</th><th>Email</th><th>Phone</th><th>Role</th><th>Balance</th><th>Adjust (EGP)</th></tr></thead>
+        <tbody>${users.map(u => `<tr>
+          <td>${u.id}</td><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td class="muted">${esc(u.phone || '')}</td>
+          <td><span class="badge ${u.role === 'admin' ? 'warn' : ''}">${esc(u.role)}</span></td>
+          <td><b>${money(u.balance)}</b></td>
+          <td class="flex">
+            <input type="number" step="1" placeholder="±EGP" data-amt="${u.id}" style="width:100px">
+            <button class="btn sm" data-adj="${u.id}">Apply</button>
+          </td></tr>`).join('')}</tbody></table></div></div>`;
+      $('tab-users').querySelectorAll('[data-adj]').forEach(b => b.addEventListener('click', async () => {
+        const input = $('tab-users').querySelector(`[data-amt="${b.dataset.adj}"]`);
+        const amount = Number(input.value);
+        if (!amount) return note('err', 'Enter a non-zero amount.');
+        try {
+          await api('/admin/users/' + b.dataset.adj + '/balance', { method: 'POST', body: { amount, note: 'Admin adjustment' } });
+          note('ok', 'Balance updated.'); loadUsers();
+        } catch (e) { note('err', e.message); }
+      }));
+    }
+
+    // ---------- Settings ----------
+    async function loadSettings() {
+      const s = await api('/admin/settings');
+      $('tab-settings').innerHTML = `
+        <div class="panel mb">
+          <h3 style="margin-top:0">General</h3>
+          <div class="grid" style="grid-template-columns:1fr 1fr">
+            <div><label>Site name</label><input id="setSiteName" value="${esc(s.siteName)}"></div>
+            <div><label>Minimum top-up (EGP)</label><input id="setMin" type="number" step="1" value="${s.minTopup}"></div>
+          </div>
+          <h3>Payment methods</h3>
+          <p class="muted" style="margin-top:0">These appear on the wallet page. Edit numbers, or add rows later.</p>
+          <div id="pmRows"></div>
+          <button class="btn sm mt" id="addPm">+ Add payment method</button>
+          <div class="mt"><button class="btn primary" id="saveSettings">Save settings</button></div>
+        </div>`;
+      renderPmRows(s.paymentMethods);
+      $('addPm').addEventListener('click', () => {
+        const rows = collectPm();
+        rows.push({ id: 'method_' + Date.now(), label: 'New method', number: '', holder: '', instructions: '' });
+        renderPmRows(rows);
+      });
+      $('saveSettings').addEventListener('click', async () => {
+        try {
+          await api('/admin/settings', { method: 'PUT', body: {
+            siteName: $('setSiteName').value,
+            minTopup: Number($('setMin').value),
+            paymentMethods: collectPm()
+          }});
+          note('ok', 'Settings saved.');
+        } catch (e) { note('err', e.message); }
+      });
+    }
+    function renderPmRows(methods) {
+      $('pmRows').innerHTML = methods.map((m, i) => `
+        <div class="panel" style="margin-top:10px;background:var(--bg-2)">
+          <div class="grid" style="grid-template-columns:1fr 1fr">
+            <div><label>ID (no spaces)</label><input data-pm="id" data-i="${i}" value="${esc(m.id)}"></div>
+            <div><label>Label</label><input data-pm="label" data-i="${i}" value="${esc(m.label)}"></div>
+            <div><label>Number</label><input data-pm="number" data-i="${i}" value="${esc(m.number || '')}"></div>
+            <div><label>Account holder</label><input data-pm="holder" data-i="${i}" value="${esc(m.holder || '')}"></div>
+          </div>
+          <label>Instructions</label>
+          <input data-pm="instructions" data-i="${i}" value="${esc(m.instructions || '')}">
+          <button class="btn sm danger mt" data-rm-pm="${i}">Remove</button>
+        </div>`).join('');
+      $('pmRows').querySelectorAll('[data-rm-pm]').forEach(b => b.addEventListener('click', () => {
+        const rows = collectPm(); rows.splice(Number(b.dataset.rmPm), 1); renderPmRows(rows);
+      }));
+    }
+    function collectPm() {
+      const map = {};
+      $('pmRows').querySelectorAll('[data-pm]').forEach(inp => {
+        const i = Number(inp.dataset.i);
+        map[i] = map[i] || {};
+        map[i][inp.dataset.pm] = inp.value;
+      });
+      return Object.keys(map).sort((a, b) => a - b).map(k => map[k]);
+    }
+
+    // ---------- Boot ----------
+    (async () => {
+      const me = await renderNav('Admin');
+      if (!me) { location.href = '/login.html?next=/admin.html'; return; }
+      if (me.role !== 'admin') {
+        document.getElementById('tabs').classList.add('hidden');
+        note('err', 'Admin access required.');
+        return;
+      }
+      loadOverview();
+    })();
+  </script>
+</body>
+</html>

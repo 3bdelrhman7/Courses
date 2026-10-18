@@ -1,0 +1,10 @@
+node_modules/
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+storage/videos/*
+!storage/videos/.gitkeep
+storage/tmp/*
+.env
+npm-debug.log*

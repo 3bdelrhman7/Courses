@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MyCourses — Learn anything</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div id="nav"></div>
+
+  <header class="container hero">
+    <h1>Learn skills that pay off.</h1>
+    <p>Buy individual lectures from any course using your wallet balance. Top up with InstaPay or Vodafone Cash in Egyptian Pounds.</p>
+    <div class="flex mt">
+      <a class="btn primary" href="#courses">Browse courses</a>
+      <a class="btn" href="/wallet.html">Top up wallet</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="section-title"><h2 id="courses">Courses</h2></div>
+    <div id="courseGrid" class="grid"></div>
+    <div id="emptyMsg" class="panel hidden center muted">No courses yet. Check back soon.</div>
+  </main>
+
+  <div class="footer">© <span id="year"></span> MyCourses</div>
+
+  <script src="/js/api.js"></script>
+  <script>
+    document.getElementById('year').textContent = new Date().getFullYear();
+
+    (async () => {
+      await renderNav('Courses');
+      const grid = document.getElementById('courseGrid');
+      try {
+        const courses = await api('/courses');
+        if (!courses.length) { document.getElementById('emptyMsg').classList.remove('hidden'); return; }
+        grid.innerHTML = courses.map(c => `
+          <a class="card" href="/course.html?id=${c.id}" style="color:inherit">
+            <div class="cover" style="${c.coverImage ? `background-image:url('${esc(c.coverImage)}')` : ''}"></div>
+            <div class="body">
+              <h3>${esc(c.title)}</h3>
+              <div class="muted">${c.lectureCount} lecture${c.lectureCount === 1 ? '' : 's'}</div>
+              <div class="muted" style="flex:1">${esc((c.description || '').slice(0, 90))}${(c.description || '').length > 90 ? '…' : ''}</div>
+              <div class="row">
+                <span class="price">${c.fromPrice != null ? 'from ' + money(c.fromPrice) : ''}</span>
+                <span class="btn sm">View →</span>
+              </div>
+            </div>
+          </a>`).join('');
+      } catch (e) {
+        grid.innerHTML = `<div class="alert err show">${esc(e.message)}</div>`;
+      }
+    })();
+  </script>
+</body>
+</html>
